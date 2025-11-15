@@ -1,0 +1,138 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Áreas Quemadas Córdoba (2022-2025)</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <style>
+    html, body { height:100%; margin:0; padding:0; }
+    #map { height:100vh; width:100%; }
+    #info {
+      position:absolute; top:10px; left:10px; z-index:1000;
+      background:rgba(255,255,255,0.95);
+      padding:15px 20px;
+      border-radius:8px;
+      box-shadow:0 2px 6px rgba(0,0,0,0.25);
+      font-family:Arial,sans-serif;
+      font-size:14px;
+      line-height:1.6;
+      max-width:220px;
+    }
+    .legend-title {
+      font-weight:bold;
+      margin-bottom:8px;
+      display:block;
+      font-size:15px;
+    }
+    .legend-item {
+      display:flex;
+      align-items:center;
+      margin:4px 0;
+    }
+    .legend-swatch {
+      width:18px;
+      height:14px;
+      margin-right:8px;
+      border:1px solid #444;
+      flex-shrink:0;
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+
+  <!-- Leyenda -->
+  <div id="info">
+    <span class="legend-title">Áreas quemadas<br/>(2022–2025)</span>
+    <div class="legend-item"><span class="legend-swatch" style="background:#ffeda0"></span>2022</div>
+    <div class="legend-item"><span class="legend-swatch" style="background:#feb24c"></span>2023</div>
+    <div class="legend-item"><span class="legend-swatch" style="background:#f03b20"></span>2024</div>
+    <div class="legend-item"><span class="legend-swatch" style="background:#bd0026"></span>2025</div>
+    <div style="margin-top:8px;font-size:12px;color:#444">
+      Fuente: IDECOR – Servicios WFS
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <script>
+
+  const IDECOR_WFS = 'https://idecor-ws.mapascordoba.gob.ar/geoserver/idecor/wfs';
+
+  const layersInfo = {
+    2022: { typename:'idecor:area_quemada_2022', color:'#ffeda0', border:'#e6c86a' },
+    2023: { typename:'idecor:area_quemada_2023', color:'#feb24c', border:'#d9852a' },
+    2024: { typename:'idecor:area_quemada_2024', color:'#f03b20', border:'#b82a17' },
+    2025: { typename:'idecor:area_quemada_2025', color:'#bd0026', border:'#7f0019' }
+  };
+
+  const map = L.map('map'); 
+
+  const osm  = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);
+  const esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{attribution:'© Esri'});
+  const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{attribution:'© OpenTopoMap'});
+
+  const baseMaps = { "OpenStreetMap": osm, "Esri Imagery": esri, "OpenTopoMap": topo };
+  const overlays = {};
+
+  const layerControl = L.control.layers(baseMaps, overlays, {collapsed:false}).addTo(map);
+
+  function styleFor(year) {
+    const c = layersInfo[year];
+    return { color:c.border, weight:1, fillColor:c.color, fillOpacity:0.6 };
+  }
+
+  function onEachFeature(feature, layer, year) {
+    const props = feature.properties;
+    let html = `<b>Área Quemada ${year}</b><br/>`;
+    for (let k in props) {
+      html += `<b>${k}:</b> ${props[k]}<br/>`;
+    }
+    layer.bindPopup(html);
+  }
+
+  async function loadYearLayer(year) {
+    const { typename } = layersInfo[year];
+    const url = `${IDECOR_WFS}?service=WFS&version=2.0.0&request=GetFeature&typeName=${typename}&outputFormat=application/json&srsName=EPSG:4326`;
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error('Error WFS: ' + resp.status);
+      const geojson = await resp.json();
+      const lyr = L.geoJSON(geojson, {
+        style: styleFor(year),
+        onEachFeature: (f,l)=>onEachFeature(f,l,year)
+      });
+      overlays[`Área quemada ${year}`] = lyr;
+      layerControl.addOverlay(lyr, `Área quemada ${year}`);
+    } catch (err) {
+      console.error(`Error cargando año ${year}:`, err);
+    }
+  }
+
+  async function loadProvincia() {
+    const url = `${IDECOR_WFS}?service=WFS&version=2.0.0&request=GetFeature&typeName=idecor:provincia&outputFormat=application/json&srsName=EPSG:4326`;
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error('Error WFS provincia: ' + resp.status);
+      const geojson = await resp.json();
+      const lyr = L.geoJSON(geojson, {
+        style: { color:'#000', weight:2, fillOpacity:0 }
+      }).addTo(map);
+      overlays["Provincia de Córdoba"] = lyr;
+      layerControl.addOverlay(lyr, "Provincia de Córdoba");
+      // ajustar zoom a la provincia
+      map.fitBounds(lyr.getBounds(), {padding:[30,30]});
+    } catch (err) {
+      console.error('Error cargando provincia:', err);
+      alert('No se pudo cargar la capa provincia. Ver consola.');
+    }
+  }
+  loadProvincia();
+  loadYearLayer(2022);
+  loadYearLayer(2023);
+  loadYearLayer(2024);
+  loadYearLayer(2025);
+
+  </script>
+</body>
+</html>
